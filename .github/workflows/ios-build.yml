@@ -1,0 +1,73 @@
+name: Build Unsigned IPA
+
+on:
+  workflow_dispatch:
+    inputs:
+      apk_url:
+        description: '可选：APK 下载地址（www 未提交时自动同步）'
+        required: false
+        default: ''
+  push:
+    paths:
+      - 'XiaoGaoSanFu/**'
+      - 'tools/**'
+      - '.github/workflows/ios-build.yml'
+
+jobs:
+  build:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          lfs: true
+
+      - name: Show Xcode
+        run: xcodebuild -version
+
+      - name: Ensure www assets
+        run: |
+          if [ -f XiaoGaoSanFu/www/index.html ]; then
+            echo "www 已存在，跳过同步"
+          else
+            echo "www 缺失"
+            if [ -n "${{ github.event.inputs.apk_url }}" ]; then
+              curl -L -o /tmp/app.apk "${{ github.event.inputs.apk_url }}"
+              python3 tools/sync_assets.py /tmp/app.apk
+            else
+              echo "::error::请提交 XiaoGaoSanFu/www 或在 workflow_dispatch 时提供 apk_url"
+              exit 1
+            fi
+          fi
+
+      - name: Generate xcodeproj
+        run: python3 tools/gen_xcodeproj.py
+
+      - name: Build archive (unsigned)
+        run: |
+          xcodebuild \
+            -project XiaoGaoSanFu.xcodeproj \
+            -scheme XiaoGaoSanFu \
+            -configuration Release \
+            -sdk iphoneos \
+            -archivePath "$RUNNER_TEMP/XiaoGaoSanFu.xcarchive" \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGNING_ALLOWED=NO \
+            DEVELOPMENT_TEAM="" \
+            ONLY_ACTIVE_ARCH=NO \
+            clean archive
+
+      - name: Package IPA
+        run: |
+          APP="$RUNNER_TEMP/XiaoGaoSanFu.xcarchive/Products/Applications/XiaoGaoSanFu.app"
+          mkdir -p "$RUNNER_TEMP/Payload"
+          cp -R "$APP" "$RUNNER_TEMP/Payload/"
+          cd "$RUNNER_TEMP"
+          zip -qry XiaoGaoSanFu.ipa Payload
+          ls -lh XiaoGaoSanFu.ipa
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: XiaoGaoSanFu-unsigned-ipa
+          path: ${{ runner.temp }}/XiaoGaoSanFu.ipa

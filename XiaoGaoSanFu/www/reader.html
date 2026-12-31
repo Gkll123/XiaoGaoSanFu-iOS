@@ -1,0 +1,281 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<script src="ios-bridge.js"></script>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>教材</title>
+<style>
+:root{
+  /* 与 App 主界面完全同源的变量名。默认值取自 html[data-theme="jade"] */
+  --bg:#0e1913; --card:#16241e; --line:#25342c;
+  --text:#e3ebe5; --text2:#bfcec4; --sub:#92a397;
+  --brand:#7ec9ac; --brand-fill:#2b6350;
+  --soft:#1a2c24; --softline:#2b4036;
+  --ok:#b3d470; --bad:#db8974;
+  /* 阅读器内部别名，全部指向主色，保证不出现第二套颜色 */
+  --chrome:var(--card);
+  --fg:var(--text);
+  --dim:var(--sub);
+  --acc:var(--brand);
+  --on-color:#0b120e;
+}
+/* ===== 主题：与 App 主界面 THEMES 一一对应 ===== */
+html[data-theme="green"]{
+  --bg:#dae4de;--card:#f3f8f5;--line:#c7d5cd;--text:#1f2b23;--text2:#3d4a41;--sub:#50655c;
+  --brand:#2a6350;--brand-fill:#2a6350;--soft:#d2e3da;--softline:#aec5b9;
+  --ok:#276a4e;--bad:#a9492f;--on-color:#ffffff;
+}
+html[data-theme="paper"]{
+  --bg:#e8e0d0;--card:#f8f3e8;--line:#d6c9b2;--text:#2c261d;--text2:#483f32;--sub:#6b5f4c;
+  --brand:#7f5620;--brand-fill:#7f5620;--soft:#e0d2ba;--softline:#c9b593;
+  --ok:#526d2f;--bad:#9b4029;--on-color:#ffffff;
+}
+html[data-theme="dark"]{
+  --bg:#12161c;--card:#1a2027;--line:#2a323c;--text:#e3e7ec;--text2:#b6bfca;--sub:#84909e;
+  --brand:#6ea8e0;--brand-fill:#3f6ea8;--soft:#1e2732;--softline:#2f3d4a;
+  --ok:#5ec492;--bad:#e57d72;--on-color:#0b1017;
+}
+html[data-theme="jade"]{
+  --bg:#0e1913;--card:#16241e;--line:#25342c;--text:#e3ebe5;--text2:#bfcec4;--sub:#92a397;
+  --brand:#7ec9ac;--brand-fill:#2b6350;--soft:#1a2c24;--softline:#2b4036;
+  --ok:#b3d470;--bad:#db8974;--on-color:#0b120e;
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;padding:0;height:100%;background:var(--bg);color:var(--text);
+  font-family:-apple-system,"PingFang SC","Noto Sans CJK SC",sans-serif;
+  overflow:hidden;overscroll-behavior:none;user-select:none;-webkit-user-select:none}
+
+/* ===== 文字层可复制：只开文字层，其余保持不可选，避免拖选时整页跟着选 ===== */
+.tl span{user-select:text;-webkit-user-select:text;
+  -webkit-touch-callout:none;cursor:text}
+.tl.sel span{background:transparent}
+.tl span.sel{background:var(--hl);
+  box-shadow:inset 0 0 0 1px var(--hl-line)}
+
+#prog{position:fixed;top:0;left:0;right:0;height:2px;z-index:60;
+  background:transparent;pointer-events:none}
+#prog i{display:block;height:100%;width:0;background:var(--brand);
+  transition:width .18s linear}
+
+#bar{position:fixed;top:0;left:0;right:0;z-index:50;
+  padding-top:env(safe-area-inset-top);
+  height:calc(52px + env(safe-area-inset-top));
+  display:flex;align-items:center;gap:4px;padding-left:5px;padding-right:10px;
+  background:var(--card);
+  border-bottom:1px solid var(--line);
+  transition:transform .26s cubic-bezier(.32,.72,.28,1),opacity .2s}
+#bar.up{transform:translateY(-100%);opacity:0;pointer-events:none}
+#bar button{flex:0 0 auto;border:none;background:transparent;color:var(--text);
+  border-radius:10px;display:grid;place-items:center;transition:background .14s}
+#bar button:active{background:var(--soft)}
+#bk{width:38px;height:38px;font-size:22px;line-height:1;padding-bottom:2px}
+#ttl{flex:1;min-width:0;font-size:13px;font-weight:560;color:var(--text);
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:0 4px}
+#pct{flex:0 0 auto;font-size:10.5px;color:var(--sub);
+  font-variant-numeric:tabular-nums;letter-spacing:.2px;
+  padding:4px 8px;border-radius:8px;background:var(--soft)}
+#night{width:38px;height:38px;font-size:16px}
+
+#wrap{position:absolute;inset:0;overflow:auto;-webkit-overflow-scrolling:touch;
+  touch-action:pan-x pan-y}
+#doc{padding:calc(60px + env(safe-area-inset-top)) 0 calc(104px + env(safe-area-inset-bottom));
+  min-height:100%;display:flex;flex-direction:column;align-items:center}
+
+.pgbox{position:relative;flex:0 0 auto;margin:0 auto 10px;background:#fff;
+  overflow:hidden;border-radius:3px;box-shadow:0 1px 6px rgba(0,0,0,.16)}
+.pgbox canvas{display:block;width:100%;height:auto}
+.pgbox .ph{position:absolute;inset:0;display:grid;place-items:center;
+  color:#b9c0ca;font-size:12px;letter-spacing:1px;background:#fff}
+.pgbox.ready .ph{display:none}
+.tl{position:absolute;inset:0;overflow:hidden;line-height:1}
+.tl span{position:absolute;white-space:pre;transform-origin:0 0;color:transparent;
+  border-radius:2px;transition:background-color .18s}
+.tl span.say{background:var(--hl);box-shadow:inset 0 0 0 1px var(--hl-line)}
+
+/* ===== 夜间模式：只反相纸面，不动文字层，避免高亮色被一起反掉 ===== */
+html[data-night="1"] .pgbox{background:#12161c;box-shadow:0 1px 6px rgba(0,0,0,.6)}
+html[data-night="1"] .pgbox .ph{background:#12161c;color:#3a4350}
+html[data-night="1"] .pgbox canvas{filter:invert(1) hue-rotate(180deg) brightness(.92)}
+
+#ctrl{position:fixed;left:0;right:0;bottom:0;z-index:50;
+  padding:8px 10px calc(8px + env(safe-area-inset-bottom));
+  display:flex;align-items:center;gap:6px;
+  background:var(--card);border-top:1px solid var(--line);
+  transition:transform .26s cubic-bezier(.32,.72,.28,1),opacity .2s}
+#ctrl.up{transform:translateY(115%);opacity:0;pointer-events:none}
+#ctrl button{border:1px solid var(--line);background:var(--soft);
+  color:var(--text);border-radius:11px;height:42px;font-size:13px;font-weight:560;
+  display:grid;place-items:center;transition:transform .1s,background .14s}
+#ctrl button:active{transform:scale(.94);background:var(--softline)}
+#prev,#next{width:50px;font-size:15px}
+#pg{flex:1;min-width:0;font-variant-numeric:tabular-nums;letter-spacing:.4px;font-size:13.5px}
+#play{flex:0 0 auto;padding:0 15px;min-width:88px}
+#play.on{background:var(--brand);border-color:var(--brand);color:var(--on-color)}
+#rate{width:58px;font-variant-numeric:tabular-nums;font-size:12.5px}
+#ai{width:56px;font-size:12.5px;font-weight:700}
+
+#load{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;
+  flex-direction:column;gap:14px;color:var(--sub);font-size:13px;z-index:70;
+  background:var(--bg)}
+.spin{width:28px;height:28px;border:2.5px solid var(--line);border-top-color:var(--brand);
+  border-radius:50%;animation:sp .82s linear infinite}
+@keyframes sp{to{transform:rotate(360deg)}}
+#loadtxt{padding:0 32px;text-align:center;line-height:1.55}
+
+#jump{position:fixed;inset:0;z-index:80;display:none;align-items:center;justify-content:center;
+  background:rgba(0,0,0,.5)}
+#jump.on{display:flex}
+#jumpbox{width:min(268px,76vw);background:var(--card);border:1px solid var(--line);
+  border-radius:16px;padding:18px}
+#jumpbox h4{margin:0 0 14px;font-size:13px;font-weight:600;color:var(--text);text-align:center}
+#jumpbox input{width:100%;height:46px;border-radius:11px;border:1px solid var(--line);
+  background:var(--bg);color:var(--text);font-size:19px;text-align:center;
+  font-variant-numeric:tabular-nums;outline:none;padding:0 10px}
+#jumpbox input:focus{border-color:var(--brand)}
+#jumpbox .row{display:flex;gap:9px;margin-top:14px}
+#jumpbox .row button{flex:1;height:42px;border-radius:11px;border:1px solid var(--line);
+  background:var(--soft);color:var(--text);font-size:13.5px;font-weight:550}
+#jumpbox .row button.ok{background:var(--brand);border-color:var(--brand);color:var(--on-color)}
+
+/* ===== 朗读高亮：跟随品牌色，半透明叠加在扫描件上 ===== */
+html[data-theme="green"]{ --hl:rgba(42,99,80,.26);  --hl-line:rgba(42,99,80,.55) }
+html[data-theme="paper"]{ --hl:rgba(127,86,32,.26); --hl-line:rgba(127,86,32,.55) }
+html[data-theme="dark"]{  --hl:rgba(110,168,224,.30); --hl-line:rgba(110,168,224,.62) }
+html[data-theme="jade"]{  --hl:rgba(126,201,172,.28); --hl-line:rgba(126,201,172,.58) }
+
+/* ===== 选中段落工具条 ===== */
+#selbar{position:fixed;z-index:90;display:none;align-items:center;gap:0;
+  background:var(--card);border:1px solid var(--line);border-radius:12px;
+  box-shadow:0 6px 22px rgba(0,0,0,.32);overflow:hidden;
+  transform:translate(-50%,-100%)}
+#selbar.on{display:flex}
+#selbar button{border:none;background:transparent;color:var(--text);
+  font-size:13px;font-weight:560;padding:10px 14px;white-space:nowrap;
+  display:flex;align-items:center;gap:5px;line-height:1}
+#selbar button:active{background:var(--soft)}
+#selbar button+button{border-left:1px solid var(--line)}
+#selbar .cnt{font-size:11px;color:var(--sub);padding:0 10px 0 4px;
+  font-variant-numeric:tabular-nums;border-left:1px solid var(--line)}
+
+/* ===== AI 面板（底部抽屉） ===== */
+#aip{position:fixed;left:0;right:0;bottom:0;z-index:95;
+  height:min(76vh,620px);display:flex;flex-direction:column;
+  background:var(--card);border-top:1px solid var(--line);
+  border-radius:18px 18px 0 0;box-shadow:0 -8px 30px rgba(0,0,0,.34);
+  transform:translateY(102%);transition:transform .28s cubic-bezier(.32,.72,.28,1);
+  padding-bottom:env(safe-area-inset-bottom)}
+#aip.on{transform:translateY(0)}
+#aiphd{flex:0 0 auto;display:flex;align-items:center;gap:8px;
+  padding:12px 14px 10px;border-bottom:1px solid var(--line)}
+#aiphd .t{flex:1;min-width:0;font-size:13.5px;font-weight:650;color:var(--text);
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#aiphd button{border:none;background:transparent;color:var(--sub);
+  font-size:19px;line-height:1;padding:6px 8px;border-radius:9px}
+#aiphd button:active{background:var(--soft)}
+#aiplog{flex:1 1 auto;overflow-y:auto;-webkit-overflow-scrolling:touch;
+  padding:12px 13px;display:flex;flex-direction:column;gap:9px;
+  font-size:13.5px;line-height:1.7;user-select:text;-webkit-user-select:text}
+.aim{max-width:92%;padding:9px 12px;border-radius:13px;word-break:break-word;
+  white-space:pre-wrap}
+.aim.ai{background:var(--soft);color:var(--text);align-self:flex-start;
+  border-bottom-left-radius:5px}
+.aim.me{background:var(--brand-fill);color:#fff;align-self:flex-end;
+  border-bottom-right-radius:5px}
+html[data-theme="dark"] .aim.me,html[data-theme="jade"] .aim.me{color:var(--on-color)}
+.aim.quote{background:transparent;border-left:3px solid var(--brand);
+  color:var(--sub);align-self:stretch;max-width:100%;
+  font-size:12px;border-radius:0;padding:4px 0 4px 9px;
+  max-height:110px;overflow:hidden}
+#aipin{flex:0 0 auto;display:flex;align-items:flex-end;gap:7px;
+  padding:9px 11px 10px;border-top:1px solid var(--line)}
+#aipin textarea{flex:1 1 auto;min-width:0;min-height:42px;max-height:104px;
+  resize:none;border-radius:12px;border:1px solid var(--line);
+  background:var(--bg);color:var(--text);padding:10px 12px;
+  font-size:13.5px;line-height:1.5;font-family:inherit;outline:none}
+#aipin textarea:focus{border-color:var(--brand)}
+#aipsend{flex:0 0 auto;height:42px;padding:0 15px;border-radius:12px;
+  border:none;background:var(--brand);color:var(--on-color);
+  font-size:13.5px;font-weight:650}
+#aipsend:disabled{opacity:.5}
+.aispin{display:inline-block;width:9px;height:9px;border:1.6px solid var(--sub);
+  border-top-color:transparent;border-radius:50%;
+  animation:sp .7s linear infinite;vertical-align:-1px;margin-right:5px}
+
+/* ===== 页面长按菜单 ===== */
+#pagemenu{position:fixed;z-index:91;display:none;flex-direction:column;
+  min-width:184px;background:var(--card);border:1px solid var(--line);
+  border-radius:13px;box-shadow:0 8px 26px rgba(0,0,0,.34);overflow:hidden}
+#pagemenu.on{display:flex}
+#pagemenu button{border:none;background:transparent;color:var(--text);
+  font-size:13px;font-weight:550;text-align:left;padding:13px 15px;line-height:1.2}
+#pagemenu button:active{background:var(--soft)}
+#pagemenu button+button{border-top:1px solid var(--line)}
+</style>
+</head>
+<body>
+
+<div id="prog"><i></i></div>
+
+<div id="bar">
+  <button id="bk">‹</button>
+  <div id="ttl"></div>
+  <span id="pct">0%</span>
+  <button id="night">☾</button>
+</div>
+
+<div id="wrap"><div id="doc"></div></div>
+
+<div id="ctrl">
+  <button id="prev">◀</button>
+  <button id="pg">- / -</button>
+  <button id="next">▶</button>
+  <button id="play">▶ 朗读</button>
+  <button id="rate">1.0×</button>
+  <button id="ai">AI</button>
+</div>
+
+<div id="pagemenu">
+  <button id="pmcopy">📋 复制本页文字</button>
+  <button id="pmai">🤖 就本页问 AI</button>
+  <button id="pmall">📑 复制整章</button>
+</div>
+
+<div id="selbar">
+  <button id="selcopy">📋 复制</button>
+  <button id="selai">🤖 问 AI</button>
+  <span class="cnt" id="selcnt">0 字</span>
+</div>
+
+<div id="aip">
+  <div id="aiphd">
+    <div class="t" id="aipttl">🤖 教材助手</div>
+    <button id="aipclear" title="清空对话">🗑</button>
+    <button id="aipclose" title="关闭">✕</button>
+  </div>
+  <div id="aiplog"></div>
+  <div id="aipin">
+    <textarea id="aipq" rows="1" placeholder="就这段教材提问…" autocomplete="off"></textarea>
+    <button id="aipsend">发送</button>
+  </div>
+</div>
+
+<div id="jump">
+  <div id="jumpbox">
+    <h4>跳到指定页</h4>
+    <input id="jumpin" type="number" inputmode="numeric" pattern="[0-9]*" min="1">
+    <div class="row">
+      <button id="jumpc">取消</button>
+      <button id="jumpgo" class="ok">跳转</button>
+    </div>
+  </div>
+</div>
+
+<div id="load"><div class="spin"></div><div id="loadtxt">正在打开教材…</div></div>
+
+<script src="pdfjs/pdf.min.js"></script>
+<script src="ocr/index.js"></script>
+<script src="reader.js"></script>
+<script src="reader_ext.js"></script>
+</body>
+</html>
