@@ -17,7 +17,6 @@ final class WebViewController: UIViewController, WKUIDelegate, WKNavigationDeleg
         cfg.mediaTypesRequiringUserActionForPlayback = []
         cfg.preferences.javaScriptCanOpenWindowsAutomatically = true
         cfg.preferences.javaScriptEnabled = true
-        cfg.preferences.domStorageEnabled = true
         cfg.preferences.setValue(true, forKey: "allowFileAccessFromFileURLs")
         cfg.preferences.setValue(true, forKey: "allowUniversalAccessFromFileURLs")
         cfg.userContentController.addUserScript(
