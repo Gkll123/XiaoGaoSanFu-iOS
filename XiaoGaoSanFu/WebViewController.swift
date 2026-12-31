@@ -1,27 +1,28 @@
 import UIKit
 import WebKit
 
-final class WebViewController: UIViewController, WKUIDelegate, WKNavigationDelegate, WKScriptMessageHandler {
+final class WebViewController: UIViewController, WKUIDelegate, WKNavigationDelegate {
 
     private var webView: WKWebView!
     private let bridge = JSBridge()
     private var server: LocalServer?
-    private var started = false
+    private var loaded = false
 
     override func viewDidLoad() {
         super.viewDidLoad()
+        view.backgroundColor = UIColor(red: 0.855, green: 0.894, blue: 0.871, alpha: 1.0)
 
         let cfg = WKWebViewConfiguration()
         cfg.allowsInlineMediaPlayback = true
         cfg.mediaTypesRequiringUserActionForPlayback = []
         cfg.preferences.javaScriptCanOpenWindowsAutomatically = true
-
-        // 注入 iOS 版同步桥（见 www/ios-bridge.js）
-        if let url = Bundle.main.url(forResource: "ios-bridge", withExtension: "js"),
-           let js = try? String(contentsOf: url, encoding: .utf8) {
-            let script = WKUserScript(source: js, injectionTime: .atDocumentStart, forMainFrameOnly: false)
-            cfg.userContentController.addUserScript(script)
-        }
+        cfg.preferences.javaScriptEnabled = true
+        cfg.preferences.domStorageEnabled = true
+        cfg.preferences.setValue(true, forKey: "allowFileAccessFromFileURLs")
+        cfg.preferences.setValue(true, forKey: "allowUniversalAccessFromFileURLs")
+        cfg.userContentController.addUserScript(
+            WKUserScript(source: bridgeScript(), injectionTime: .atDocumentStart, forMainFrameOnly: false)
+        )
 
         webView = WKWebView(frame: view.bounds, configuration: cfg)
         webView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
@@ -29,40 +30,63 @@ final class WebViewController: UIViewController, WKUIDelegate, WKNavigationDeleg
         webView.navigationDelegate = self
         webView.scrollView.bounces = false
         webView.scrollView.contentInsetAdjustmentBehavior = .never
-        webView.isOpaque = false
-        webView.backgroundColor = .clear
+        webView.isOpaque = true
+        webView.backgroundColor = UIColor(red: 0.855, green: 0.894, blue: 0.871, alpha: 1.0)
 
         bridge.webView = webView
         bridge.window = view.window
-        bridge.statusBarDidChange = { [weak self] lightBg in
+        bridge.statusBarDidChange = { [weak self] _ in
             self?.setNeedsStatusBarAppearanceUpdate()
         }
 
         view.addSubview(webView)
 
-        // 起一个环回 HTTP 服务把 www/ 暴露出去：iOS 上 file:// 源会禁用
-        // localStorage / fetch / XHR，而 app.js 完全依赖它们。
-        guard let www = Bundle.main.url(forResource: "www", withExtension: nil) else {
-            webView.loadHTMLString("<h1>www 资源缺失</h1>", baseURL: nil)
+        // 定位 www 目录：兼容 folder reference 与 bundle 子目录两种打包方式
+        let www: URL? = Bundle.main.url(forResource: "www", withExtension: nil)
+            ?? Bundle.main.resourceURL?.appendingPathComponent("www")
+        guard let root = www,
+              FileManager.default.fileExists(atPath: root.appendingPathComponent("index.html").path) else {
+            showError("www 资源缺失\n\(Bundle.main.resourceURL?.path ?? "nil")")
             return
         }
-        let srv = LocalServer(root: www)
+        let indexURL = root.appendingPathComponent("index.html")
+
+        // 直接加载 file://（iOS WKWebView 在 allowingReadAccessTo 下支持 localStorage）
+        loadFile(indexURL, root: root)
+
+        // 后台再尝试起环回 HTTP 服务；若成功且还未加载，则用 HTTP 源重载
+        let srv = LocalServer(root: root)
         server = srv
         srv.start { [weak self] port in
-            guard let self = self else { return }
-            if port > 0 {
-                let u = URL(string: "http://127.0.0.1:\(port)/index.html")!
+            guard let self = self, port > 0, !self.loaded else { return }
+            if let u = URL(string: "http://127.0.0.1:\(port)/index.html") {
                 self.webView.load(URLRequest(url: u))
-            } else {
-                // 端口拿不到就退回 file://（功能会受限，但至少能打开）
-                let u = www.appendingPathComponent("index.html")
-                self.webView.loadFileURL(u, allowingReadAccessTo: www)
             }
         }
     }
 
+    private func loadFile(_ url: URL, root: URL) {
+        loaded = true
+        webView.loadFileURL(url, allowingReadAccessTo: root)
+    }
+
+    private func showError(_ msg: String) {
+        let tv = UITextView(frame: view.bounds.insetBy(dx: 20, dy: 80))
+        tv.text = "小高学三副启动失败\n\(msg)"
+        tv.font = .systemFont(ofSize: 15)
+        tv.textColor = .label
+        tv.backgroundColor = .clear
+        tv.isEditable = false
+        view.addSubview(tv)
+    }
+
+    private func bridgeScript() -> String {
+        if let u = Bundle.main.url(forResource: "ios-bridge", withExtension: "js"),
+           let s = try? String(contentsOf: u, encoding: .utf8) { return s }
+        return ""
+    }
+
     override var preferredStatusBarStyle: UIStatusBarStyle {
-        // statusBarLightBg = 浅色底（青瓷/米白），需要深色文字
         return bridge.statusBarLightBg ? .darkContent : .lightContent
     }
 
@@ -89,8 +113,10 @@ final class WebViewController: UIViewController, WKUIDelegate, WKNavigationDeleg
     func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction,
                  decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
         guard let url = navigationAction.request.url else { decisionHandler(.allow); return }
-        // file:// 允许，外部 http(s) 用系统浏览器打开
         if url.isFileURL { decisionHandler(.allow); return }
+        if let host = url.host, host == "127.0.0.1" || host == "localhost" {
+            decisionHandler(.allow); return
+        }
         if let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https" {
             if navigationAction.navigationType == .linkActivated {
                 UIApplication.shared.open(url)
@@ -101,16 +127,20 @@ final class WebViewController: UIViewController, WKUIDelegate, WKNavigationDeleg
         decisionHandler(.allow)
     }
 
+    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+        showError("加载失败：\(error.localizedDescription)")
+    }
+
+    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+        showError("加载失败：\(error.localizedDescription)")
+    }
+
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-        // 恢复上次主题背景，避免白屏闪烁
         if let bg = UserDefaults.standard.string(forKey: "bgColor"), !bg.isEmpty {
             webView.evaluateJavaScript("document.documentElement.style.background='\(bg)'", completionHandler: nil)
         }
     }
 
-    func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {}
-
-    // 关闭安全区自动滚动，保留安全区内边距
     deinit { server?.stop() }
 
     override func viewSafeAreaInsetsDidChange() {
